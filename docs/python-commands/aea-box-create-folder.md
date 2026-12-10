@@ -17,10 +17,13 @@ except the email). Takes the main Jira issue of the current round:
    reuses it if it already exists.
 3. Sets "Restricted data Box Folder ID" on every case connected to the main
    issue by revision links, from the first case to the last.
-4. Finds the "Request confidential data" subtask of the main issue, or creates
-   it as "Request Restricted Access Data for AEAREP-xxxx".
+4. Finds the case's single "Request confidential data" subtask, on the earliest
+   issue of the revision chain that has one, and links it to the main issue as
+   "relates to" if it belongs to another issue. If no issue of the chain has
+   one, creates it on the main issue as "Request Restricted Access Data for
+   AEAREP-xxxx".
 5. Creates a file request on the folder, titled "Restricted data for
-   MANUSCRIPT (Tracking ID: main: AEAREP-xxxx, this request: AEAREP-yyyy)",
+   MANUSCRIPT (Tracking ID: current: AEAREP-xxxx, request: AEAREP-yyyy)",
    with the main issue's "Manuscript Central identifier", the main issue, and
    the subtask (the main issue stands in for a missing manuscript number). Records its link and ID in the Box
    folder description, prints the link, and posts it as an automated comment on

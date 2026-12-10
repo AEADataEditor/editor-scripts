@@ -102,13 +102,13 @@ except ImportError:
     sys.exit(1)
 
 from aea_editor_scripts import console
-from aea_editor_scripts.jira_purge_query import find_last_revision
+from aea_editor_scripts.jira_purge_query import find_last_revision, revision_chain
 from aea_editor_scripts.jira_comment import automated
 from aea_editor_scripts.jira_auth import JiraAuthError, connect
 from aea_editor_scripts.box_auth import load_envvars, box_settings
 from aea_editor_scripts import box_config
 from aea_editor_scripts.box_config import COMPLETED_FOLDER, MANUSCRIPT_FIELD, RESTRICTED_SUBTASK_TYPE
-from aea_editor_scripts.box_create_folder import recorded_file_request_id
+from aea_editor_scripts.box_create_folder import find_restricted_subtask, recorded_file_request_id
 from aea_editor_scripts import with_docs
 
 # Configuration
@@ -680,12 +680,6 @@ class BoxCleanup:
         """Walk the 'is revised by' link chain to the last (most recent) issue."""
         return find_last_revision(jira, issue_key)
 
-    def _find_restricted_subtask(self, jira, issue_key: str):
-        """Find the most recently updated 'Request confidential data' subtask of issue_key, if any."""
-        jql = f'parent = "{issue_key}" AND issuetype = "{RESTRICTED_SUBTASK_TYPE}" ORDER BY updated DESC'
-        results = jira.search_issues(jql, maxResults=1)
-        return results[0] if results else None
-
     def _get_email_password(self) -> Optional[str]:
         """Get the dataeditor@aeapubs.org mailbox password from 1Password, falling back to an env var."""
         if shutil.which('op'):
@@ -774,7 +768,7 @@ class BoxCleanup:
         case_key = f"aearep-{case_number}"
 
         last_issue_key = self._find_last_revision_issue(jira, case_key)
-        subtask = self._find_restricted_subtask(jira, last_issue_key)
+        subtask, _ = find_restricted_subtask(jira, revision_chain(jira, last_issue_key))
 
         if not subtask:
             self.logger.debug(f"No '{RESTRICTED_SUBTASK_TYPE}' subtask found for {last_issue_key} - skipping deletion notice")

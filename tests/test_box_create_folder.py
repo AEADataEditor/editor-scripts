@@ -326,7 +326,7 @@ def test_settings_default_to_box_config_and_yield_to_the_environment(monkeypatch
 def test_upload_title_names_the_manuscript_and_both_tracking_ids():
     assert C.upload_title("AER-2025-2153.R3", "AEAREP-10534", "AEAREP-10540") == (
         "Restricted data for AER-2025-2153.R3 "
-        "(Tracking ID: main: AEAREP-10534, this request: AEAREP-10540)")
+        "(Tracking ID: current: AEAREP-10534, request: AEAREP-10540)")
     assert C.upload_title(None, "AEAREP-3", "AEAREP-4").startswith("Restricted data for AEAREP-3 ")
 
 
@@ -335,7 +335,7 @@ def test_run_titles_a_new_file_request_with_the_manuscript_and_tracking_ids(env)
     env.main.fields.customfield_ms = "AER-2025-2153.R3"
     assert C.run("3") == 0
     assert env.client.file_request.return_value.copy.call_args.kwargs['title'] == (
-        "Restricted data for AER-2025-2153.R3 (Tracking ID: main: AEAREP-3, this request: AEAREP-4)")
+        "Restricted data for AER-2025-2153.R3 (Tracking ID: current: AEAREP-3, request: AEAREP-4)")
 
 
 def test_run_retitles_a_reused_file_request_for_the_current_round(env):
@@ -357,3 +357,63 @@ def test_run_in_test_mode_does_not_retitle(env):
     env.jira.search_issues.return_value = [subtask("AEAREP-5")]
     assert C.run("3", test_mode=True) == 0
     env.client.file_request.return_value.get.return_value.update_info.assert_not_called()
+
+
+# --- one request subtask per revision chain ---------------------------------
+
+def subtasks_by_parent(jira, by_parent):
+    """Answer the subtask search with the subtasks of the issue named in the JQL."""
+    jira.search_issues.side_effect = lambda jql, maxResults=None: [
+        t for parent, t in by_parent.items() if f'parent = "{parent}"' in jql]
+
+
+def test_run_reuses_and_links_the_request_of_an_earlier_round(env):
+    subtasks_by_parent(env.jira, {"AEAREP-1": subtask("AEAREP-2")})
+
+    assert C.run("3") == 0
+
+    env.jira.create_issue.assert_not_called()
+    env.jira.create_issue_link.assert_called_once_with(
+        C.RELATED_LINK, inwardIssue="AEAREP-3", outwardIssue="AEAREP-2")
+    assert env.jira.add_comment.call_args.args[0] == "AEAREP-2"
+    assert "(Tracking ID: current: AEAREP-3, request: AEAREP-2)" in (
+        env.client.file_request.return_value.copy.call_args.kwargs['title'])
+
+
+def test_run_prefers_the_original_request_over_one_on_the_current_round(env):
+    subtasks_by_parent(env.jira, {"AEAREP-1": subtask("AEAREP-2"), "AEAREP-3": subtask("AEAREP-4")})
+    assert C.run("3") == 0
+    assert env.jira.create_issue_link.call_args.kwargs['outwardIssue'] == "AEAREP-2"
+
+
+def test_run_does_not_link_a_request_twice(env):
+    subtasks_by_parent(env.jira, {"AEAREP-1": subtask("AEAREP-2")})
+    env.main.fields.issuelinks.append(SimpleNamespace(
+        type=SimpleNamespace(name="Relates", inward="relates to", outward="relates to"),
+        outwardIssue=SimpleNamespace(key="AEAREP-2")))
+    assert C.run("3") == 0
+    env.jira.create_issue_link.assert_not_called()
+
+
+def test_run_does_not_link_a_request_to_its_own_parent(env):
+    subtasks_by_parent(env.jira, {"AEAREP-3": subtask("AEAREP-4")})
+    assert C.run("3") == 0
+    env.jira.create_issue_link.assert_not_called()
+
+
+def test_run_in_test_mode_does_not_link(env, capsys):
+    subtasks_by_parent(env.jira, {"AEAREP-1": subtask("AEAREP-2")})
+    assert C.run("3", test_mode=True) == 0
+    env.jira.create_issue_link.assert_not_called()
+    assert "Would link AEAREP-3" in capsys.readouterr().out
+
+
+def test_a_link_to_a_request_subtask_is_not_reported_as_a_wrong_relates_link():
+    def relates(key, issuetype):
+        return SimpleNamespace(
+            type=SimpleNamespace(name="Relates", inward="relates to", outward="relates to"),
+            outwardIssue=SimpleNamespace(key=key, fields=SimpleNamespace(
+                issuetype=SimpleNamespace(name=issuetype))))
+    case = issue("AEAREP-3", [relates("AEAREP-2", C.RESTRICTED_SUBTASK_TYPE),
+                              relates("AEAREP-1", "Task")])
+    assert J.get_revised_by_links(case) == ([], ["AEAREP-1"])

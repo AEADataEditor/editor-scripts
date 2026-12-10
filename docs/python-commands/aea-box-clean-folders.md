@@ -45,16 +45,15 @@ the deletions are previewed without prompting.
 
 ## Restricted-data deletion notice (`--email` / `-e`)
 
-For a cleaned-up case whose Jira issue (or, if revised, the last issue in its
-"is revised by" chain) has a `Request confidential data` subtask, the script
-can additionally:
+For a cleaned-up case with a `Request confidential data` subtask on any issue of
+its revision chain (the earliest one, if several), the script can additionally:
 
-1. Post an internal comment on both that issue and the subtask, confirming the
+1. Post an internal comment on both the last issue of the chain and the subtask, confirming the
    Box deletion, reminding the reader to also delete any offline copies, and
    giving the `aea-box-recover-files --case <N> --days 30` command to undo it.
    The comment is prefixed with a 🤖 marker and ends with an italicized note
    identifying it as automated.
-2. Set the issue's `Was data deleted?` field to `Yes`.
+2. Set the last issue's `Was data deleted?` field to `Yes`.
 3. Send an author-facing deletion-confirmation email (based on the
    [restricted-data request template][ldi-template]) to `dataeditor@aeapubs.org`,
    with the subtask key and manuscript number in the subject line. The email

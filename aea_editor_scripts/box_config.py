@@ -30,6 +30,7 @@ COMPLETED_FOLDER = '1Completed'
 
 # Jira names
 RESTRICTED_SUBTASK_TYPE = 'Request confidential data'
+RELATED_LINK = 'Relates'
 BOX_FOLDER_ID_FIELD = 'Restricted data Box Folder ID'
 REPO_FIELD = 'Bitbucket short name'
 MANUSCRIPT_FIELD = 'Manuscript Central identifier'

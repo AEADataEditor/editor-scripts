@@ -13,10 +13,12 @@ Given the main Jira issue of the current round (e.g. aearep-9123), this:
    "is a revision of" chain (e.g. aearep-8800).
 2. Creates that folder under the Box root folder, or reuses it if it exists.
 3. Sets "Restricted data Box Folder ID" on every case of the revision chain.
-4. Finds the "Request confidential data" subtask of the main issue, creating
-   it if there is none.
+4. Finds the "Request confidential data" subtask of the case: the one on the
+   earliest issue of the chain that has one. If that is not the main issue, the
+   subtask is linked to it as "relates to". Only if no issue of the chain has
+   one is it created, on the main issue.
 5. Creates a file request on the folder by copying the template file request,
-   titled with the manuscript number and the main and subtask issue keys,
+   titled with the manuscript number and the current and subtask issue keys,
    records its URL in the Box folder description, prints it, and posts it as a
    comment on the subtask. A link already recorded on the folder (or, failing
    that, posted to the subtask) is reused instead, and retitled for this round.
@@ -69,7 +71,7 @@ from aea_editor_scripts.jira_purge_query import revision_chain
 from aea_editor_scripts import with_docs
 
 from aea_editor_scripts.box_config import (
-    BOX_WEB, RESTRICTED_SUBTASK_TYPE, BOX_FOLDER_ID_FIELD, REPO_FIELD, MANUSCRIPT_FIELD,
+    BOX_WEB, RESTRICTED_SUBTASK_TYPE, RELATED_LINK, BOX_FOLDER_ID_FIELD, REPO_FIELD, MANUSCRIPT_FIELD,
     EMAIL_TEMPLATE_URL, EMAIL_TEMPLATE_RAW_URL)
 
 FILE_REQUEST_LINK = re.compile(re.escape(BOX_WEB) + r'/f/[0-9a-f]+')
@@ -92,10 +94,10 @@ def subtask_summary(issue_key: str) -> str:
     return f"Request Restricted Access Data for {issue_key}"
 
 
-def upload_title(manuscript: Optional[str], main_key: str, subtask_key: str) -> str:
+def upload_title(manuscript: Optional[str], current_key: str, subtask_key: str) -> str:
     """Title of the Box upload page, naming the manuscript and both Jira tracking IDs."""
-    return (f"Restricted data for {manuscript or main_key} "
-            f"(Tracking ID: main: {main_key}, this request: {subtask_key})")
+    return (f"Restricted data for {manuscript or current_key} "
+            f"(Tracking ID: current: {current_key}, request: {subtask_key})")
 
 
 def retitle_file_request(client, request_id: str, title: str, test_mode: bool):
@@ -162,10 +164,36 @@ def find_child_folder(client, parent_id: str, name: str):
     return None
 
 
-def find_restricted_subtask(jira, issue_key: str):
-    jql = f'parent = "{issue_key}" AND issuetype = "{RESTRICTED_SUBTASK_TYPE}" ORDER BY created ASC'
-    results = jira.search_issues(jql, maxResults=1)
-    return results[0] if results else None
+def find_restricted_subtask(jira, chain: list) -> tuple:
+    """(subtask, key of its parent) of the first issue in chain with a request, else (None, None).
+
+    A case has a single request subtask, which stays on the round that first asked.
+    """
+    for key in chain:
+        jql = f'parent = "{key}" AND issuetype = "{RESTRICTED_SUBTASK_TYPE}" ORDER BY created ASC'
+        results = jira.search_issues(jql, maxResults=1)
+        if results:
+            return results[0], key
+    return None, None
+
+
+def is_linked(issue, other_key: str) -> bool:
+    for link in getattr(issue.fields, 'issuelinks', None) or []:
+        for side in ('inwardIssue', 'outwardIssue'):
+            if getattr(getattr(link, side, None), 'key', None) == other_key:
+                return True
+    return False
+
+
+def link_request(jira, issue, subtask_key: str, test_mode: bool):
+    """Link the request subtask of an earlier round to the current issue."""
+    if is_linked(issue, subtask_key):
+        print(console.field("Link", f"{issue.key} already linked to {subtask_key}"))
+    elif test_mode:
+        print(console.field("Link", f"[TEST] Would link {issue.key} as related to {subtask_key}"))
+    else:
+        jira.create_issue_link(RELATED_LINK, inwardIssue=issue.key, outwardIssue=subtask_key)
+        print(console.field("Link", f"{issue.key} linked as related to {subtask_key}"))
 
 
 def folder_file_request(folder) -> Optional[str]:
@@ -321,10 +349,12 @@ def run(issue_arg: str, test_mode: bool = False) -> int:
         case = issue if key == issue.key else jira.issue(key)
         set_box_folder_id(case, box_field, folder_id, test_mode)
 
-    # 3. Restricted-data subtask
-    subtask = find_restricted_subtask(jira, issue_key)
+    # 3. Restricted-data subtask: one per case, possibly on an earlier round
+    subtask, parent_key = find_restricted_subtask(jira, chain)
     if subtask:
-        print(console.field("Subtask", f"{subtask.key} exists"))
+        print(console.field("Subtask", f"{subtask.key} exists (on {parent_key})"))
+        if parent_key != issue.key:
+            link_request(jira, issue, subtask.key, test_mode)
     elif test_mode:
         print(console.field("Subtask", f"{dry}create '{subtask_summary(issue_key)}'"))
     else:

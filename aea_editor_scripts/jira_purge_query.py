@@ -61,6 +61,7 @@ from aea_editor_scripts.jira_auth import SITE_URL, connect
 
 from aea_editor_scripts import console
 from aea_editor_scripts import with_docs
+from aea_editor_scripts.box_config import RESTRICTED_SUBTASK_TYPE
 
 
 
@@ -144,6 +145,12 @@ def extract_issue_number(issue_key):
         return 0
 
 
+def is_request_subtask(linked_issue):
+    """Is this linked issue a restricted-data request, rightly linked as "relates to"?"""
+    issuetype = getattr(getattr(linked_issue, 'fields', None), 'issuetype', None)
+    return getattr(issuetype, 'name', None) == RESTRICTED_SUBTASK_TYPE
+
+
 def get_revised_by_links(issue, very_verbose=False, indent=""):
     """
     Get all issues linked with "is revised by" relation type.
@@ -182,13 +189,13 @@ def get_revised_by_links(issue, very_verbose=False, indent=""):
             # Report "Relates" links but don't follow them (they are wrong)
             elif link_type.lower() == 'relates':
                 # Check outward issue (relates to)
-                if hasattr(link, 'outwardIssue'):
+                if hasattr(link, 'outwardIssue') and not is_request_subtask(link.outwardIssue):
                     outward_num = extract_issue_number(link.outwardIssue.key)
                     wrong_relates_links.append(link.outwardIssue.key)
                     if very_verbose:
                         print(f"{indent}    -> Found 'Relates' link (not following): {link.outwardIssue.key}")
                 # Check inward issue
-                if hasattr(link, 'inwardIssue'):
+                if hasattr(link, 'inwardIssue') and not is_request_subtask(link.inwardIssue):
                     inward_num = extract_issue_number(link.inwardIssue.key)
                     wrong_relates_links.append(link.inwardIssue.key)
                     if very_verbose:

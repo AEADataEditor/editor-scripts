@@ -83,3 +83,19 @@ def test_upload_link_is_not_disabled_in_test_mode(cleanup):
     _folder_description(cleanup, "Upload link (file request 42): https://cornell.app.box.com/f/ab")
     cleanup.disable_file_request('9', 'aearep-1')
     cleanup.client.file_request.assert_not_called()
+
+
+def test_deletion_notice_uses_the_request_subtask_of_the_original_case(cleanup, monkeypatch):
+    request = mock.Mock(key="AEAREP-2")
+    jira = mock.Mock()
+    jira.search_issues.side_effect = lambda jql, maxResults=None: (
+        [request] if 'parent = "AEAREP-1"' in jql else [])
+    jira.fields.return_value = []
+    monkeypatch.setattr(cleanup, '_connect_jira_for_notify', lambda: jira)
+    monkeypatch.setattr(cleanup, '_send_deletion_email', lambda subject, body: True)
+    monkeypatch.setattr(B, 'find_last_revision', lambda jira, key: "AEAREP-3")
+    monkeypatch.setattr(B, 'revision_chain', lambda jira, key: ["AEAREP-1", "AEAREP-3"], raising=False)
+
+    cleanup.notify_restricted_data_deletion("1", "aearep-1")
+
+    assert [c.args[0] for c in jira.add_comment.call_args_list] == ["AEAREP-3", "AEAREP-2"]
