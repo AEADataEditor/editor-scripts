@@ -11,6 +11,9 @@ status history and that of any linked revision issues. An issue qualifies once
 it has passed through (or currently sits in) one of: "Pending openICPSR",
 "Assess openICPSR", "Pending Publication", or "Delete NDA data".
 
+The chain of "is revised by" links is followed to its end. When no issue in it
+qualifies, the output lists all revisions checked, and the status of the last one.
+
 ```
 jira-purge-query aearep-NNNN [aearep-MMMM ...]
 ```

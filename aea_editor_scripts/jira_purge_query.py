@@ -370,14 +370,15 @@ def check_issue_ready_for_purge(jira, issue_key, field_map, verbose=False, very_
         (ready: bool, current_status: str, mc_recommendation: str, message: list|str,
          open_subtasks: list)
     """
-    # Track visited issues to avoid infinite loops
+    # Track visited issues to avoid infinite loops. A list, because the order in
+    # which the chain was walked is what a failure reports.
     if _visited is None:
-        _visited = set()
+        _visited = []
 
     if issue_key in _visited:
         return False, "LOOP", "N/A", f"Already checked (circular reference)", []
 
-    _visited.add(issue_key)
+    _visited.append(issue_key)
 
     # Match status names with case-insensitive and partial matching
     # to handle variations like "Pending publication" vs "Pending Publication"
@@ -444,6 +445,7 @@ def check_issue_ready_for_purge(jira, issue_key, field_map, verbose=False, very_
         else:
             # Check for "is revised by" links
             revised_by_issues, wrong_relates_links = get_revised_by_links(issue, very_verbose, _indent)
+            revised_by_issues = [key for key in revised_by_issues if key not in _visited]
 
             if revised_by_issues:
                 if very_verbose:
@@ -451,10 +453,12 @@ def check_issue_ready_for_purge(jira, issue_key, field_map, verbose=False, very_
                     print(f"{_indent}  Recursively checking linked issues...")
 
                 # Recursively check each linked issue
-                last_linked_key = None
                 last_status = current_status
                 last_mc_rec = mc_recommendation
                 for linked_key in revised_by_issues:
+                    # A previous branch may have reached this issue already
+                    if linked_key in _visited:
+                        continue
                     if very_verbose:
                         print(f"{_indent}  Checking linked issue: {linked_key}")
 
@@ -475,16 +479,17 @@ def check_issue_ready_for_purge(jira, issue_key, field_map, verbose=False, very_
 
                     # Track the last (deepest) linked issue's status/recommendation,
                     # since that's what should be reported when the whole chain fails
-                    last_linked_key, last_status, last_mc_rec = linked_key, status, mc_rec
+                    last_status, last_mc_rec = status, mc_rec
 
                 # None of the linked issues passed - report the last linked issue's info,
                 # not this (originating) issue's info
                 status_info = f"Current status: {last_status}; Current {mc_rec_field_name}: {last_mc_rec}"
                 wrong_relates_note = f" (Note: Found wrong 'Relates' links that should be 'Revision': {', '.join(wrong_relates_links)})" if wrong_relates_links else ""
-                revisions_list = ", ".join(revised_by_issues)
+                checked_revisions = _visited[_visited.index(issue_key) + 1:]
+                revisions_list = ", ".join(checked_revisions)
                 message = [
                     f"Neither this issue nor linked revisions ({revisions_list}) passed through required statuses{wrong_relates_note}",
-                    f"Last checked: {last_linked_key}: {status_info}",
+                    f"Last checked: {checked_revisions[-1]}: {status_info}",
                 ]
                 return False, last_status, last_mc_rec, message, []
             else:
