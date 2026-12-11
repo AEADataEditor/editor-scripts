@@ -112,6 +112,51 @@ def test_an_unrelated_status_is_not_ready_for_purge_on_its_own():
     assert ready is False
 
 
+# --- a failing check reports the whole revision chain -----------------------
+
+def failing_message(jira, key):
+    ready, status, _mc_rec, message, _open = J.check_issue_ready_for_purge(
+        jira, key, field_map={})
+    assert ready is False
+    return status, message
+
+
+def test_failure_names_every_revision_and_the_last_one_checked():
+    # AEAREP-6581 -> AEAREP-9738 -> AEAREP-10239
+    jira = FakeJira({
+        "A": issue_with_status("A", "Done", [revised_by("B")]),
+        "B": issue_with_status("B", "Done", [revised_by("C")]),
+        "C": issue_with_status("C", "Approved"),
+    })
+    status, message = failing_message(jira, "A")
+    assert status == "Approved"
+    assert "(B, C)" in message[0]
+    assert message[1].startswith("Last checked: C: Current status: Approved")
+
+
+def test_failure_on_a_circular_chain_reports_a_real_status():
+    jira = FakeJira({
+        "A": issue_with_status("A", "Done", [revised_by("B")]),
+        "B": issue_with_status("B", "Approved", [revised_by("A")]),
+    })
+    status, message = failing_message(jira, "A")
+    assert status == "Approved"
+    assert "(B)" in message[0]
+    assert message[1].startswith("Last checked: B: Current status: Approved")
+
+
+def test_failure_with_branches_that_converge():
+    jira = FakeJira({
+        "A": issue_with_status("A", "Done", [revised_by("B"), revised_by("C")]),
+        "B": issue_with_status("B", "Done", [revised_by("C")]),
+        "C": issue_with_status("C", "Approved"),
+    })
+    status, message = failing_message(jira, "A")
+    assert status == "Approved"
+    assert "(B, C)" in message[0]
+    assert message[1].startswith("Last checked: C: Current status: Approved")
+
+
 # --- --report-size: local directory lookup and size -------------------------
 
 def test_find_local_dir_matches_case_insensitively(tmp_path):
