@@ -77,11 +77,27 @@ pip uninstall aea-editor-scripts
 
 ## Updating
 
+`update.sh` runs `git pull --ff-only` in its checkout, then `install.sh` with
+the installer used before:
+
+- `uv tool` install (listed by `uv tool list`): `uv tool upgrade
+  aea-editor-scripts`, then `install.sh --skills-only`.
+- Otherwise the interpreter in the shebang of `aeagit` on `PATH` is asked for
+  the package's `INSTALLER` metadata. `uv` runs `install.sh --uv` with
+  `UV_PYTHON` set to that interpreter; anything else, or no install found,
+  runs `install.sh` (pip).
+
 ```bash
 cd $HOME/bin/
 [[ -d aea-scripts ]] && cd aea-scripts
-git pull
+./update.sh
 ```
+
+| Option | Effect |
+|---|---|
+| `--uv` / `--pip` | Force the installer instead of detecting it |
+| `--no-pull` | Skip `git pull` |
+| `--no-skills` / `--skills-only` | Passed to `install.sh` |
 
 ## Cloud authentication
 
