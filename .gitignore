@@ -285,3 +285,6 @@ __pycache__/
 ## Local exports from jira_workflow_cleanup.py (not for version control):
 workflow-archive/
 *_config.json
+
+## Local install choices (install.sh):
+.install.conf

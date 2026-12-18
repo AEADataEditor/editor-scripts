@@ -59,6 +59,12 @@ from a directory that holds several `aearep-NNNN` clones, where the skills
 inside each review repository are not loaded.
 
 - Target: `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/<skill>`.
+- Other Claude Code config directories (`$HOME/.claude`, and any
+  `$HOME/.claude-*` holding `settings.json` or `projects/`) are offered once
+  each. The answer is saved as `<dir>=yes` or `<dir>=no` in `.install.conf`
+  next to `install.sh`; later runs report the saved choice instead of asking.
+  Without a terminal, new directories are skipped and not saved. To change a
+  choice, edit or delete its line (or the whole file) and rerun `install.sh`.
 - Each named skill directory is replaced as a whole with the latest published
   version; other skills in that directory are left alone. Rerun `install.sh`
   to update.
