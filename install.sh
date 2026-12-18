@@ -9,6 +9,9 @@
 # Usage: ./install.sh [--uv] [--no-skills | --skills-only]
 # Note: installation always uses --upgrade; skills are always the latest
 # version from replication-template@master.
+# Skills go into ${CLAUDE_CONFIG_DIR:-$HOME/.claude}. Other Claude config
+# directories ($HOME/.claude, $HOME/.claude-*) are offered once; the answers
+# are saved in .install.conf next to this script.
 set -e
 
 GITHUB_URL="git+https://github.com/AEADataEditor/editor-scripts.git"
@@ -19,7 +22,9 @@ TEMPLATE_TARBALL="https://codeload.github.com/AEADataEditor/replication-template
 TEMPLATE_TOPDIR="replication-template-master"
 # Space-separated list of skills installed at user level.
 USER_SKILLS="aea-multi-agent-report-review"
-SKILLS_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills"
+PRIMARY_CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+# Saved answers for other Claude config directories, one "<dir>=yes|no" per line.
+CONFIG_FILE="$SCRIPT_DIR/.install.conf"
 
 usage() {
     echo "Usage: $0 [--uv] [--no-skills | --skills-only]"
@@ -59,22 +64,70 @@ install_python() {
     fi
 }
 
+# Print the other Claude Code config directories ($HOME/.claude, and each
+# $HOME/.claude-* holding settings.json or projects/), excluding the primary one.
+other_claude_dirs() {
+    local d primary
+    primary="$(cd "$PRIMARY_CLAUDE_DIR" 2>/dev/null && pwd -P)" || primary="$PRIMARY_CLAUDE_DIR"
+    for d in "$HOME/.claude" "$HOME"/.claude-*; do
+        [[ -d "$d" ]] || continue
+        [[ "$d" == "$HOME/.claude" || -f "$d/settings.json" || -d "$d/projects" ]] || continue
+        [[ "$(cd "$d" && pwd -P)" == "$primary" ]] && continue
+        echo "$d"
+    done
+}
+
+# Print the saved answer (yes/no) for a directory, if any.
+saved_choice() {
+    [[ -f "$CONFIG_FILE" ]] || return 0
+    awk -v key="$1=" 'index($0, key) == 1 { print substr($0, length(key) + 1) }' \
+        "$CONFIG_FILE" | tail -n 1
+}
+
+# Print the Claude config directories to install skills into: the primary one,
+# then each other one whose saved or newly given answer is yes. Messages go to stderr.
+target_claude_dirs() {
+    local d choice reply
+    echo "$PRIMARY_CLAUDE_DIR"
+    while IFS= read -r -u 3 d; do
+        choice="$(saved_choice "$d")"
+        if [[ -n "$choice" ]]; then
+            echo "Saved choice for $d: $choice" >&2
+        elif [[ -t 0 ]]; then
+            read -r -p "Also install Claude skills into $d? [y/N] " reply
+            [[ "$reply" =~ ^[Yy] ]] && choice=yes || choice=no
+            echo "$d=$choice" >>"$CONFIG_FILE"
+        else
+            echo "Not asked about $d (no terminal); rerun interactively to choose" >&2
+        fi
+        [[ "$choice" == yes ]] && echo "$d"
+    done 3< <(other_claude_dirs)
+    if [[ -f "$CONFIG_FILE" ]]; then
+        echo "To change these choices, edit or delete $CONFIG_FILE and rerun $0" >&2
+    fi
+    return 0
+}
+
 install_skills() {
-    local tmp skill src
+    local tmp skill src dir skills_dir dirs=()
     tmp="$(mktemp -d)"
     trap 'rm -rf "$tmp"' RETURN
+    mapfile -t dirs < <(target_claude_dirs)
     echo "Fetching Claude skills from replication-template@master ..."
     curl -fsSL "$TEMPLATE_TARBALL" | tar -xz -C "$tmp"
-    mkdir -p "$SKILLS_DIR"
-    for skill in $USER_SKILLS; do
-        src="$tmp/$TEMPLATE_TOPDIR/.claude/skills/$skill"
-        if [[ ! -f "$src/SKILL.md" ]]; then
-            echo "WARNING: skill $skill not found in published template; skipped" >&2
-            continue
-        fi
-        rm -rf "${SKILLS_DIR:?}/$skill"
-        cp -R "$src" "$SKILLS_DIR/$skill"
-        echo "Installed Claude skill $skill -> $SKILLS_DIR/$skill"
+    for dir in "${dirs[@]}"; do
+        skills_dir="$dir/skills"
+        mkdir -p "$skills_dir"
+        for skill in $USER_SKILLS; do
+            src="$tmp/$TEMPLATE_TOPDIR/.claude/skills/$skill"
+            if [[ ! -f "$src/SKILL.md" ]]; then
+                echo "WARNING: skill $skill not found in published template; skipped" >&2
+                continue
+            fi
+            rm -rf "${skills_dir:?}/$skill"
+            cp -R "$src" "$skills_dir/$skill"
+            echo "Installed Claude skill $skill -> $skills_dir/$skill"
+        done
     done
 }
 
