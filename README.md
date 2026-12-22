@@ -78,7 +78,7 @@ cd $HOME/bin/
 ./update.sh
 ```
 
-`update.sh` runs `git pull`, then `install.sh` with the installer (pip, `uv pip` or `uv tool`) detected from the existing install; `--uv`/`--pip` override the detection. See the [installation docs](https://aeadataeditor.github.io/editor-scripts/installation/) for details.
+`update.sh` runs `git pull`, then `install.sh` with the installer (pip, `uv pip` or `uv tool`) and Python detected from the existing install; `--uv`/`--pip` override the detection. See the [installation docs](https://aeadataeditor.github.io/editor-scripts/installation/) for details.
 
 ## Documentation
 

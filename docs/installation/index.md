@@ -50,6 +50,10 @@ installs and updates); add `--uv` to use `uv`:
 ./install.sh --uv   # uv
 ```
 
+The package needs Python 3.11 or later. `--python <interpreter>` selects the
+Python to install for, with either installer; without it, `pip` or `uv` decides.
+`install.sh` stops if `pip` belongs to an older Python.
+
 ## Claude Code skills
 
 `install.sh` also installs the user-level Claude Code skills published in
@@ -84,14 +88,18 @@ pip uninstall aea-editor-scripts
 ## Updating
 
 `update.sh` runs `git pull --ff-only` in its checkout, then `install.sh` with
-the installer used before:
+the installer and Python of the existing install:
 
 - `uv tool` install (listed by `uv tool list`): `uv tool upgrade
   aea-editor-scripts`, then `install.sh --skills-only`.
-- Otherwise the interpreter in the shebang of `aeagit` on `PATH` is asked for
-  the package's `INSTALLER` metadata. `uv` runs `install.sh --uv` with
-  `UV_PYTHON` set to that interpreter; anything else, or no install found,
-  runs `install.sh` (pip).
+- Otherwise it looks at the copy run by the `aeagit` on `PATH`, and at the
+  environment `uv pip` uses in the current directory (an active virtual
+  environment, or a `.venv` in this or a parent directory). The most recently
+  installed copy is updated, with the installer recorded in its metadata.
+- With no install found, it runs `install.sh` (pip).
+
+It warns when the `aeagit` on `PATH` belongs to a copy other than the one being
+updated, and prints the command that removes that copy.
 
 ```bash
 cd $HOME/bin/
@@ -101,7 +109,7 @@ cd $HOME/bin/
 
 | Option | Effect |
 |---|---|
-| `--uv` / `--pip` | Force the installer instead of detecting it |
+| `--uv` / `--pip` | Force the installer; only copies installed with it are considered |
 | `--no-pull` | Skip `git pull` |
 | `--no-skills` / `--skills-only` | Passed to `install.sh` |
 
