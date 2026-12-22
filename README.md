@@ -59,7 +59,7 @@ The helper script always installs with `--upgrade`, so running it is both instal
 
 ```bash
 ./install.sh        # uses pip
-./install.sh --uv   # uses uv
+./install.sh --uv   # uses uv tool
 ```
 
 `install.sh` also installs the user-level Claude Code skills published in `AEADataEditor/replication-template` (currently `aea-multi-agent-report-review`) into `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/`, and offers once to install them into other Claude config directories (`$HOME/.claude-*`); the answers are kept in `.install.conf` (edit or delete it to change them). Rerunning it updates them. Use `--no-skills` to skip this step, or `--skills-only` to update the skills without running pip.
@@ -67,7 +67,8 @@ The helper script always installs with `--upgrade`, so running it is both instal
 To uninstall:
 
 ```bash
-pip uninstall aea-editor-scripts
+pip uninstall aea-editor-scripts       # installed with pip
+uv tool uninstall aea-editor-scripts   # installed with uv
 ```
 
 ## Updating
@@ -78,7 +79,7 @@ cd $HOME/bin/
 ./update.sh
 ```
 
-`update.sh` runs `git pull`, then `install.sh` with the installer (pip, `uv pip` or `uv tool`) and Python detected from the existing install; `--uv`/`--pip` override the detection. See the [installation docs](https://aeadataeditor.github.io/editor-scripts/installation/) for details.
+`update.sh` runs `git pull`, then `install.sh` with the installer (pip, `uv pip` or `uv tool`) and Python detected from the existing install; a `uv pip` install is replaced by a `uv tool` one; `--uv`/`--pip` override the detection. See the [installation docs](https://aeadataeditor.github.io/editor-scripts/installation/) for details.
 
 ## Documentation
 

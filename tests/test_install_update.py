@@ -25,8 +25,10 @@ class Sandbox:
         self.log = tmp / "calls.log"
         self.repo = tmp / "repo"
         self.bin = tmp / "bin"
+        self.toolbin = tmp / "toolbin"  # where uv tool puts commands
         self.repo.mkdir()
         self.bin.mkdir()
+        self.toolbin.mkdir()
         for name in ("install.sh", "update.sh", "pyproject.toml",
                      "requirements.txt"):
             shutil.copy(os.path.join(ROOT, name), self.repo / name)
@@ -55,22 +57,27 @@ echo "pip $*" >>"{self.log}"
 ''')
 
     def uv(self, env_python="", tool=False):
+        tool_python = self.python("uvtools/aea-editor-scripts", "uv")
         self.script(self.bin / "uv", f'''
 case "$*" in
     "tool list"*) [[ -n "{tool or ''}" ]] && echo "{PACKAGE} v0.3.1"; exit 0 ;;
+    "tool dir --bin") echo "{self.toolbin}" ;;
+    "tool install"*) echo "uv $*" >>"{self.log}"
+        printf '#!%s\\n' "{tool_python}" >"{self.toolbin}/aeagit"
+        chmod +x "{self.toolbin}/aeagit" ;;
     "tool dir"*) echo "{self.tmp}/uvtools" ;;
     "python find"*) [[ -n "{env_python}" ]] || exit 1; echo "{env_python}" ;;
     *) echo "uv $*" >>"{self.log}" ;;
 esac
 ''')
 
-    def on_path(self, python):
-        cmd = self.bin / "aeagit"
+    def on_path(self, python, where=None):
+        cmd = (where or self.bin) / "aeagit"
         cmd.write_text(f"#!{python}\n")
         cmd.chmod(0o755)
 
     def run(self, script, *args):
-        env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.tmp)}
+        env = {"PATH": f"{self.bin}:{self.toolbin}:/usr/bin:/bin", "HOME": str(self.tmp)}
         result = subprocess.run(
             ["bash", str(self.repo / script), "--no-skills", *args],
             env=env, cwd=self.tmp, capture_output=True, text=True, timeout=30)
@@ -94,17 +101,47 @@ def test_pip_install_is_updated_with_its_own_python(box):
     assert calls and all(c.startswith("py312 -m pip install --upgrade") for c in calls)
 
 
-def test_newer_uv_environment_wins_over_path(box):
+def test_newer_uv_environment_moves_to_uv_tool(box):
     box.pip()
     box.on_path(box.python("py312", "pip", mtime=100, package="0.3.38"))
     venv = box.python("venv", "uv", mtime=200, package="0.3.80")
     box.uv(venv)
     result, calls = box.update()
     assert result.returncode == 0, result.stderr
-    assert calls and all(
-        c.startswith(f"uv pip install --python {venv} --upgrade") for c in calls)
+    assert len(calls) == 1 and calls[0].startswith("uv tool install --upgrade git+")
+    assert f"uv pip uninstall --python {venv} {PACKAGE}" in result.stdout
+    # PATH still finds the pip copy first
     assert "WARNING" in result.stderr
     assert "0.3.38" in result.stderr and "py312" in result.stderr
+
+
+@pytest.mark.parametrize("script, options", [
+    ("install.sh", ["--uv"]), ("update.sh", ["--no-pull"])])
+def test_uv_tool_does_not_overwrite_pip_commands(box, script, options):
+    old = box.python("py312", "pip", mtime=100)
+    box.on_path(old, where=box.toolbin)
+    box.uv(box.python("venv", "uv", mtime=200))
+    result, calls = box.run(script, *options)
+    assert result.returncode != 0
+    assert calls == []
+    assert f"{old} -m pip uninstall {PACKAGE}" in result.stderr
+
+
+def test_install_uv_passes_python(box):
+    python = box.python("py313")
+    box.uv()
+    result, calls = box.run("install.sh", "--uv", "--python", str(python))
+    assert result.returncode == 0, result.stderr
+    assert len(calls) == 1
+    assert calls[0].startswith(f"uv tool install --python {python} --upgrade git+")
+
+
+def test_install_uv_updates_existing_tool(box):
+    box.uv(tool=True)
+    box.on_path(box.python("uvtools/aea-editor-scripts", "uv"), where=box.toolbin)
+    result, calls = box.run("install.sh", "--uv")
+    assert result.returncode == 0, result.stderr
+    assert len(calls) == 1 and calls[0].startswith("uv tool install")
 
 
 def test_newer_path_install_wins_over_uv_environment(box):
@@ -117,7 +154,7 @@ def test_newer_path_install_wins_over_uv_environment(box):
     assert "WARNING" not in result.stderr
 
 
-@pytest.mark.parametrize("option, prefix", [("--pip", "py312 -m pip"), ("--uv", "uv pip")])
+@pytest.mark.parametrize("option, prefix", [("--pip", "py312 -m pip"), ("--uv", "uv tool install")])
 def test_forced_installer_selects_matching_install(box, option, prefix):
     box.on_path(box.python("py312", "pip", mtime=100))
     box.uv(box.python("venv", "uv", mtime=100))
@@ -126,13 +163,20 @@ def test_forced_installer_selects_matching_install(box, option, prefix):
     assert calls and all(c.startswith(prefix) for c in calls)
 
 
-def test_single_uv_install_on_path_has_no_warning(box):
+def test_uv_environment_on_path_still_shadows_tool(box):
     venv = box.python("venv", "uv", mtime=100)
     box.on_path(venv)
     box.uv(venv)
     result, calls = box.update()
     assert result.returncode == 0, result.stderr
-    assert calls and all(c.startswith("uv pip install") for c in calls)
+    assert len(calls) == 1 and calls[0].startswith("uv tool install")
+    assert f"uv pip uninstall --python {venv}" in result.stderr
+
+
+def test_uv_environment_off_path_moves_without_warning(box):
+    box.uv(box.python("venv", "uv", mtime=100))
+    result, _ = box.update()
+    assert result.returncode == 0, result.stderr
     assert "WARNING" not in result.stderr
 
 

@@ -16,7 +16,7 @@ PROBE_COMMAND="aeagit"
 
 usage() {
     echo "Usage: $0 [--uv | --pip] [--no-pull] [--no-skills | --skills-only]"
-    echo "  --uv           force uv (default: detected from the existing install)"
+    echo "  --uv           force uv tool (default: detected from the existing install)"
     echo "  --pip          force pip"
     echo "  --no-pull      skip git pull"
     echo "  --no-skills    passed to install.sh"
@@ -50,11 +50,15 @@ print((d.read_text('INSTALLER') or 'unknown').strip(), d.version,
       int(os.stat(str(d._path)).st_mtime), d._path)" 2>/dev/null)
 }
 
-# Warn that the commands on PATH come from another copy than the updated one.
-# Arguments: interpreter, version, and uninstall command of the copy on PATH.
+# Warn if the commands on PATH come from another copy than the updated one.
+# Argument: location of the updated copy, or a directory that contains it.
 warn_path() {
-    echo "WARNING: $(command -v "$PROBE_COMMAND") runs another copy of $PACKAGE ($2, in $1)," >&2
-    echo "  which this update does not change. To remove that copy: $3" >&2
+    local interp installer version mtime location
+    interp="$(installed_python)" || return 0
+    read -r installer version mtime location < <(package_info "$interp") || return 0
+    [[ "$location" == "$1" || "$interp" == "$1"/* ]] && return 0
+    echo "WARNING: $(command -v "$PROBE_COMMAND") runs another copy of $PACKAGE ($version, in $interp)." >&2
+    echo "  To remove that copy: $(uninstall_command "$interp" "$installer")" >&2
 }
 
 # Print the command that uninstalls a copy. Arguments: interpreter, installer.
@@ -70,8 +74,7 @@ main() {
     set -e
     local script_dir mode="" do_pull=1 pass=() skills_only=0
     local interp installer version mtime location
-    local path_python="" path_installer path_version path_location
-    local python="" best_installer best_mtime best_location
+    local python="" best_installer="" best_mtime best_location
     script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
     for arg in "$@"; do
@@ -101,12 +104,6 @@ main() {
     while IFS= read -r interp; do
         read -r installer version mtime location < <(package_info "$interp") || continue
         echo "Found $PACKAGE $version in $interp (installer: $installer)"
-        if [[ -z "$path_python" && "$interp" == "$(installed_python)" ]]; then
-            path_python="$interp"
-            path_installer="$installer"
-            path_version="$version"
-            path_location="$location"
-        fi
         [[ "$mode" == uv && "$installer" != uv ]] && continue
         [[ "$mode" == pip && "$installer" == uv ]] && continue
         if [[ -z "$python" || "$mtime" -gt "$best_mtime" ]]; then
@@ -115,38 +112,36 @@ main() {
             best_mtime="$mtime"
             best_location="$location"
         fi
-    done < <(installed_python; uv_python)
+    done < <(installed_python || true; uv_python)
 
     # uv tool install: upgrade in place, then let install.sh handle skills.
     if [[ "$mode" != pip ]] && command -v uv >/dev/null 2>&1 \
         && uv tool list 2>/dev/null | grep -q "^$PACKAGE "; then
         echo "Detected uv tool install; running uv tool upgrade $PACKAGE"
-        if [[ -n "$path_python" && "$path_python" != "$(uv tool dir)"/* ]]; then
-            warn_path "$path_python" "$path_version" "$(uninstall_command "$path_python" "$path_installer")"
-        fi
         uv tool upgrade "$PACKAGE"
+        warn_path "$(uv tool dir)"
         if [[ " ${pass[*]} " != *" --no-skills "* ]]; then
             "$script_dir/install.sh" --skills-only
         fi
         exit 0
     fi
 
-    if [[ -n "$python" ]]; then
-        echo "Updating the copy in $python"
-        pass+=(--python "$python")
-        [[ "$best_installer" == uv ]] && mode=uv
-        if [[ -z "$path_python" ]]; then
-            echo "WARNING: $PROBE_COMMAND is not on PATH; the commands are in $(dirname "$python")" >&2
+    [[ "$best_installer" == uv ]] && mode=uv
+    if [[ "$mode" == uv ]]; then
+        "$script_dir/install.sh" --uv "${pass[@]}"
+        if [[ -n "$python" && "$(installed_python)" != "$python" ]]; then
+            echo "$PACKAGE is now a uv tool; the copy in $python is no longer updated."
+            echo "  To remove that copy: $(uninstall_command "$python" uv)"
         fi
+        warn_path "$(uv tool dir)"
+    elif [[ -n "$python" ]]; then
+        echo "Updating the copy in $python"
+        "$script_dir/install.sh" --python "$python" "${pass[@]}"
+        warn_path "$best_location"
     else
-        echo "No existing $PACKAGE install to update; installing with ${mode:-pip}"
+        echo "No existing $PACKAGE install found; installing with pip"
+        "$script_dir/install.sh" "${pass[@]}"
     fi
-    if [[ -n "$path_python" && "$path_location" != "$best_location" ]]; then
-        warn_path "$path_python" "$path_version" "$(uninstall_command "$path_python" "$path_installer")"
-    fi
-
-    [[ "$mode" == uv ]] && pass+=(--uv)
-    "$script_dir/install.sh" "${pass[@]}"
 }
 
 main "$@"; exit

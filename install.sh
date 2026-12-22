@@ -14,6 +14,7 @@
 # are saved in .install.conf next to this script.
 set -e
 
+PACKAGE="aea-editor-scripts"
 GITHUB_URL="git+https://github.com/AEADataEditor/editor-scripts.git"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REQUIREMENTS_FILE="$SCRIPT_DIR/requirements.txt"
@@ -28,7 +29,7 @@ CONFIG_FILE="$SCRIPT_DIR/.install.conf"
 
 usage() {
     echo "Usage: $0 [--uv] [--python <interpreter>] [--no-skills | --skills-only]"
-    echo "  --uv           use uv instead of pip"
+    echo "  --uv           use uv tool install instead of pip"
     echo "  --python <interpreter>"
     echo "                 install for this Python (default: the one pip or uv selects)"
     echo "  --no-skills    skip installing user-level Claude skills"
@@ -81,15 +82,31 @@ check_pip_python() {
     fi
 }
 
+# Stop if uv tool would have to overwrite commands of another install.
+check_uv_tool() {
+    local cmd interp
+    uv tool list 2>/dev/null | grep -q "^$PACKAGE " && return 0
+    cmd="$(uv tool dir --bin)/aeagit"
+    [[ -e "$cmd" ]] || return 0
+    interp="$(head -n 1 "$cmd" 2>/dev/null | tr -d '\0')"
+    interp="${interp#\#!}"
+    echo "ERROR: $cmd belongs to another install of $PACKAGE; uv tool does not overwrite it." >&2
+    echo "Remove that install, then run $0 --uv:" >&2
+    echo "  ${interp%% *} -m pip uninstall $PACKAGE" >&2
+    exit 1
+}
+
 install_python() {
     local installer=(pip install)
     if [[ $USE_UV -eq 1 ]]; then
-        installer=(uv pip install)
+        check_uv_tool
+        installer=(uv tool install)
         [[ -n "$PYTHON" ]] && installer+=(--python "$PYTHON")
-    else
-        check_pip_python
-        [[ -n "$PYTHON" ]] && installer=("$PYTHON" -m pip install)
+        "${installer[@]}" --upgrade "$GITHUB_URL"
+        return 0
     fi
+    check_pip_python
+    [[ -n "$PYTHON" ]] && installer=("$PYTHON" -m pip install)
     "${installer[@]}" --upgrade "$GITHUB_URL"
     if [[ -f "$REQUIREMENTS_FILE" ]]; then
         "${installer[@]}" --upgrade -r "$REQUIREMENTS_FILE"
