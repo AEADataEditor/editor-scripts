@@ -6,7 +6,7 @@
 
 # Install or upgrade aea-editor-scripts from GitHub, and install the
 # user-level Claude Code skills published in AEADataEditor/replication-template.
-# Usage: ./install.sh [--uv] [--no-skills | --skills-only]
+# Usage: ./install.sh [--uv] [--python <interpreter>] [--no-skills | --skills-only]
 # Note: installation always uses --upgrade; skills are always the latest
 # version from replication-template@master.
 # Skills go into ${CLAUDE_CONFIG_DIR:-$HOME/.claude}. Other Claude config
@@ -14,6 +14,7 @@
 # are saved in .install.conf next to this script.
 set -e
 
+PACKAGE="aea-editor-scripts"
 GITHUB_URL="git+https://github.com/AEADataEditor/editor-scripts.git"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REQUIREMENTS_FILE="$SCRIPT_DIR/requirements.txt"
@@ -27,40 +28,88 @@ PRIMARY_CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 CONFIG_FILE="$SCRIPT_DIR/.install.conf"
 
 usage() {
-    echo "Usage: $0 [--uv] [--no-skills | --skills-only]"
-    echo "  --uv           use uv instead of pip"
+    echo "Usage: $0 [--uv] [--python <interpreter>] [--no-skills | --skills-only]"
+    echo "  --uv           use uv tool install instead of pip"
+    echo "  --python <interpreter>"
+    echo "                 install for this Python (default: the one pip or uv selects)"
     echo "  --no-skills    skip installing user-level Claude skills"
     echo "  --skills-only  install user-level Claude skills only (no pip)"
 }
 
 USE_UV=0
+PYTHON=""
 DO_PIP=1
 DO_SKILLS=1
-for arg in "$@"; do
-    case "$arg" in
+while [[ $# -gt 0 ]]; do
+    case "$1" in
         --uv) USE_UV=1 ;;
+        --python)
+            [[ -n "${2:-}" ]] || { echo "--python needs an interpreter" >&2; exit 1; }
+            PYTHON="$2"
+            shift
+            ;;
         --no-skills) DO_SKILLS=0 ;;
         --skills-only) DO_PIP=0 ;;
         -h|--help) usage; exit 0 ;;
-        *) echo "Unknown option: $arg" >&2; usage >&2; exit 1 ;;
+        *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
+    shift
 done
 if [[ $DO_PIP -eq 0 && $DO_SKILLS -eq 0 ]]; then
     echo "--no-skills and --skills-only are mutually exclusive" >&2
     exit 1
 fi
 
-install_python() {
-    if [[ $USE_UV -eq 1 ]]; then
-        uv pip install --upgrade "$GITHUB_URL"
-        if [[ -f "$REQUIREMENTS_FILE" ]]; then
-            uv pip install --upgrade -r "$REQUIREMENTS_FILE"
-        fi
+# Stop if the Python that pip installs for is older than requires-python in
+# pyproject.toml. uv does this check itself.
+check_pip_python() {
+    local required version
+    required="$(sed -n 's/^requires-python *= *">=\([0-9]*\.[0-9]*\).*/\1/p' "$SCRIPT_DIR/pyproject.toml" 2>/dev/null)" || true
+    if [[ -n "$PYTHON" ]]; then
+        version="$("$PYTHON" -c 'import sys; print("%d.%d" % sys.version_info[:2])')" || {
+            echo "Cannot run $PYTHON" >&2
+            exit 1
+        }
     else
-        pip install --upgrade "$GITHUB_URL"
-        if [[ -f "$REQUIREMENTS_FILE" ]]; then
-            pip install --upgrade -r "$REQUIREMENTS_FILE"
-        fi
+        version="$(pip --version | sed -n 's/.*(python \([0-9]*\.[0-9]*\).*/\1/p')"
+    fi
+    [[ -n "$required" && -n "$version" ]] || return 0
+    if (( ${version%%.*} < ${required%%.*} ||
+          (${version%%.*} == ${required%%.*} && ${version#*.} < ${required#*.}) )); then
+        echo "ERROR: ${PYTHON:-pip} uses Python $version; aea-editor-scripts needs $required or later." >&2
+        echo "Choose another Python with --python <interpreter>, or use uv with --uv." >&2
+        exit 1
+    fi
+}
+
+# Stop if uv tool would have to overwrite commands of another install.
+check_uv_tool() {
+    local cmd interp
+    uv tool list 2>/dev/null | grep -q "^$PACKAGE " && return 0
+    cmd="$(uv tool dir --bin)/aeagit"
+    [[ -e "$cmd" ]] || return 0
+    interp="$(head -n 1 "$cmd" 2>/dev/null | tr -d '\0')"
+    interp="${interp#\#!}"
+    echo "ERROR: $cmd belongs to another install of $PACKAGE; uv tool does not overwrite it." >&2
+    echo "Remove that install, then run $0 --uv:" >&2
+    echo "  ${interp%% *} -m pip uninstall $PACKAGE" >&2
+    exit 1
+}
+
+install_python() {
+    local installer=(pip install)
+    if [[ $USE_UV -eq 1 ]]; then
+        check_uv_tool
+        installer=(uv tool install)
+        [[ -n "$PYTHON" ]] && installer+=(--python "$PYTHON")
+        "${installer[@]}" --upgrade "$GITHUB_URL"
+        return 0
+    fi
+    check_pip_python
+    [[ -n "$PYTHON" ]] && installer=("$PYTHON" -m pip install)
+    "${installer[@]}" --upgrade "$GITHUB_URL"
+    if [[ -f "$REQUIREMENTS_FILE" ]]; then
+        "${installer[@]}" --upgrade -r "$REQUIREMENTS_FILE"
     fi
 }
 

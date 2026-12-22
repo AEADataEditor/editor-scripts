@@ -43,12 +43,20 @@ pip install git+https://github.com/AEADataEditor/editor-scripts.git
 ```
 
 Or use the helper script, which always installs with `--upgrade` (so it both
-installs and updates); add `--uv` to use `uv`:
+installs and updates); add `--uv` to use
+`uv tool install`, which gives the package its own environment and puts the
+commands in `uv tool dir --bin` (usually `~/.local/bin`):
 
 ```bash
 ./install.sh        # pip
-./install.sh --uv   # uv
+./install.sh --uv   # uv tool
 ```
+
+The package needs Python 3.11 or later. `--python <interpreter>` selects the
+Python to install for, with either installer; without it, `pip` or `uv` decides.
+`install.sh` stops if `pip` belongs to an older Python. With `--uv`, it stops if
+the commands already exist from another install, and prints the command that
+removes that install.
 
 ## Claude Code skills
 
@@ -78,20 +86,27 @@ inside each review repository are not loaded.
 Uninstall:
 
 ```bash
-pip uninstall aea-editor-scripts
+pip uninstall aea-editor-scripts       # installed with pip
+uv tool uninstall aea-editor-scripts   # installed with uv
 ```
 
 ## Updating
 
 `update.sh` runs `git pull --ff-only` in its checkout, then `install.sh` with
-the installer used before:
+the installer and Python of the existing install:
 
 - `uv tool` install (listed by `uv tool list`): `uv tool upgrade
   aea-editor-scripts`, then `install.sh --skills-only`.
-- Otherwise the interpreter in the shebang of `aeagit` on `PATH` is asked for
-  the package's `INSTALLER` metadata. `uv` runs `install.sh --uv` with
-  `UV_PYTHON` set to that interpreter; anything else, or no install found,
-  runs `install.sh` (pip).
+- Otherwise it looks at the copy run by the `aeagit` on `PATH`, and at the
+  environment `uv pip` uses in the current directory (an active virtual
+  environment, or a `.venv` in this or a parent directory). The most recently
+  installed copy decides: one installed by pip is updated with its own Python;
+  one installed by `uv pip` is replaced by a `uv tool` install
+  (`install.sh --uv`), and the command that removes the old copy is printed.
+- With no install found, it runs `install.sh` (pip).
+
+It warns when the `aeagit` on `PATH` belongs to a copy other than the updated
+one, and prints the command that removes that copy.
 
 ```bash
 cd $HOME/bin/
@@ -101,7 +116,7 @@ cd $HOME/bin/
 
 | Option | Effect |
 |---|---|
-| `--uv` / `--pip` | Force the installer instead of detecting it |
+| `--uv` / `--pip` | Force the installer; only copies installed with it are considered |
 | `--no-pull` | Skip `git pull` |
 | `--no-skills` / `--skills-only` | Passed to `install.sh` |
 
