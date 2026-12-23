@@ -28,6 +28,13 @@ aea-box-clean-folders --all --email   # also send restricted-data deletion notic
 aea-box-clean-folders 1234 --force-delete  # also delete files the filter keeps
 ```
 
+## Folders skipped
+
+Folders whose case is not ready for purging are left untouched, whatever files
+they contain. The `SUMMARY` counts them under `Folders skipped`, and the last
+line of the output names them. Run [`jira-purge-query`](jira-purge-query.md)` -v`
+on a case to see why it is not ready.
+
 ## Files not deleted
 
 For each processed case, the files to delete and the files kept by the extension
