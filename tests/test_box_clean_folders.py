@@ -99,3 +99,40 @@ def test_deletion_notice_uses_the_request_subtask_of_the_original_case(cleanup, 
     cleanup.notify_restricted_data_deletion("1", "aearep-1")
 
     assert [c.args[0] for c in jira.add_comment.call_args_list] == ["AEAREP-3", "AEAREP-2"]
+
+
+# --- skipped folders ----------------------------------------------------------
+
+@pytest.fixture
+def summary_lines(cleanup, monkeypatch, caplog):
+    """Run the cleanup over the given {case number: ready} and return the logged lines."""
+    def run(cases):
+        folders = [(f"id{n}", f"aearep-{n}", n) for n in cases]
+        monkeypatch.setattr(cleanup, 'authenticate_box', lambda: None)
+        monkeypatch.setattr(cleanup, 'find_case_folders', lambda case: folders)
+        monkeypatch.setattr(cleanup, 'get_or_create_completed_folder', lambda: 'done')
+        monkeypatch.setattr(cleanup, 'check_jira_purge_status', lambda n: (cases[n], ''))
+        monkeypatch.setattr(B.shutil, 'which', lambda cmd: cmd)
+        cleanup.client.folder.return_value.get_items.return_value = []
+        _folder_description(cleanup, '')
+        monkeypatch.setattr(cleanup.logger, 'propagate', True)
+        cleanup.test_mode = True
+        with caplog.at_level('INFO'):
+            cleanup.run()
+        return [r.getMessage() for r in caplog.records]
+    return run
+
+
+def test_summary_counts_skipped_folders(summary_lines):
+    lines = summary_lines({'1': False, '2': True, '3': False})
+    assert [l.split() for l in lines if l.startswith('Folders skipped')] == [
+        ['Folders', 'skipped:', '2']]
+
+
+def test_not_ready_folders_are_named_on_the_last_line(summary_lines):
+    lines = summary_lines({'1': False, '2': True, '3': False})
+    assert lines[-1] == "✗ Not ready for purge - skipped: aearep-1, aearep-3"
+
+
+def test_no_skipped_line_when_every_folder_is_ready(summary_lines):
+    assert not any('Not ready for purge' in l for l in summary_lines({'2': True}))

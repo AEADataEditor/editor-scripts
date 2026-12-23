@@ -176,6 +176,7 @@ class BoxCleanup:
             'errors': 0,
         }
         self.kept_files: List[Dict] = []
+        self.skipped_folders: List[str] = []  # not ready for purge
         
         # Setup logging
         self._setup_logging()
@@ -570,6 +571,7 @@ class BoxCleanup:
         # Check Jira status
         is_ready, _ = self.check_jira_purge_status(case_number)
         if not is_ready:
+            self.skipped_folders.append(folder_name)
             print(f"  ✗ Not ready for purge - skipping")
             return False
         
@@ -919,6 +921,7 @@ class BoxCleanup:
         self.logger.info(f"Folders found:          {self.stats['folders_found']}")
         self.logger.info(f"Folders checked:        {self.stats['folders_checked']}")
         self.logger.info(f"Folders ready to purge: {self.stats['folders_ready']}")
+        self.logger.info(f"Folders skipped:        {len(self.skipped_folders)}")
         self.logger.info(f"Folders moved:          {self.stats['folders_moved']}")
         self.logger.info(f"Data files deleted:     {self.stats['files_deleted']}")
         self.logger.info(f"Total bytes deleted:    {self._format_size(self.stats['bytes_deleted'])}")
@@ -929,6 +932,10 @@ class BoxCleanup:
         
         if self.test_mode:
             self.logger.info(f"\n[TEST MODE] No actual changes were made")
+
+        # Last, so that it is not lost above the summary
+        if self.skipped_folders:
+            self.logger.warning(f"✗ Not ready for purge - skipped: {', '.join(self.skipped_folders)}")
     
     @staticmethod
     def _format_size(size_bytes: int) -> str:
